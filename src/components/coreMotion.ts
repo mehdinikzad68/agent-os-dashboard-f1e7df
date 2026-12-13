@@ -1,8 +1,5 @@
 import * as THREE from 'three'
-import { flowDots, flowPosition, type NodeState } from './coreActivity'
-
-export const WIDTH = 1360
-export const HEIGHT = 765
+import { curveAxis, flowDots, flowOpacity, flowPosition, HEIGHT, WIDTH, type Activity } from './coreActivity'
 
 function lightSprite(color: string) {
   const sprite = document.createElement('canvas')
@@ -19,40 +16,51 @@ function lightSprite(color: string) {
   return sprite
 }
 
-export function animateFlows(canvas: HTMLCanvasElement, states: NodeState[]) {
+export function flowPainter(canvas: HTMLCanvasElement, activity: readonly Activity[]) {
+  const schedule = flowDots(activity)
+  if (!schedule.length) return
   const context = canvas.getContext('2d')
-  const dots = flowDots(states).map((dot) => ({ ...dot, sprite: lightSprite(dot.color) }))
-  if (!context || !dots.length) return
+  if (!context) return
+  const sprites = new Map<string, HTMLCanvasElement>()
+  const dots = schedule.map((dot) => {
+    const sprite = sprites.get(dot.color) ?? lightSprite(dot.color)
+    sprites.set(dot.color, sprite)
+    return { ...dot, sprite }
+  })
   context.globalCompositeOperation = 'lighter'
-  let frame = 0
-  function draw(time: number) {
-    context!.clearRect(0, 0, WIDTH, HEIGHT)
+  return (time: number) => {
+    context.clearRect(0, 0, WIDTH, HEIGHT)
     for (let index = 0; index < dots.length; index++) {
       const dot = dots[index]
       const curve = dot.curve
       const progress = (time / dot.duration + dot.phase) % 1
-      const fade = Math.min(1, progress * 8, (1 - progress) * 8)
+      const fade = flowOpacity(progress)
       for (let tail = 14; tail >= 0; tail--) {
         const age = progress - tail * 0.004
         if (age < 0) continue
         const ratio = flowPosition(age, dot.direction)
-        const rest = 1 - ratio
-        const start = rest ** 3, first = 3 * rest * rest * ratio
-        const second = 3 * rest * ratio * ratio, end = ratio ** 3
-        const left = start * curve[0] + first * curve[2] + second * curve[4] + end * curve[6]
-        const top = start * curve[1] + first * curve[3] + second * curve[5] + end * curve[7]
+        const left = curveAxis(curve, ratio, 0)
+        const top = curveAxis(curve, ratio, 1)
         const scale = 1 - tail / 15
         const radius = dot.radius * (tail ? 1.7 * scale + 0.6 : 4.3)
-        context!.globalAlpha = fade * (tail ? 0.46 * scale : 1)
-        context!.drawImage(dot.sprite, left - radius, top - radius, radius * 2, radius * 2)
+        context.globalAlpha = fade * (tail ? 0.46 * scale : 1)
+        context.drawImage(dot.sprite, left - radius, top - radius, radius * 2, radius * 2)
       }
     }
+  }
+}
+
+export function animateFlows(canvas: HTMLCanvasElement, activity: readonly Activity[]) {
+  const paint = flowPainter(canvas, activity)
+  if (!paint) return
+  const draw = (time: number) => {
+    paint(time)
     frame = requestAnimationFrame(draw)
   }
-  frame = requestAnimationFrame(draw)
+  let frame = requestAnimationFrame(draw)
   return () => {
     cancelAnimationFrame(frame)
-    context.clearRect(0, 0, WIDTH, HEIGHT)
+    canvas.getContext('2d')?.clearRect(0, 0, WIDTH, HEIGHT)
   }
 }
 
@@ -60,7 +68,8 @@ function sampleImage(image: HTMLImageElement) {
   const source = document.createElement('canvas')
   source.width = WIDTH
   source.height = HEIGHT
-  const context = source.getContext('2d')!
+  const context = source.getContext('2d')
+  if (!context) return
   context.drawImage(image, 0, 0, WIDTH, HEIGHT)
   const pixels = context.getImageData(0, 0, WIDTH, HEIGHT).data
   const positions: number[] = [], colors: number[] = []
@@ -85,9 +94,9 @@ function sampleImage(image: HTMLImageElement) {
 export function startRelief(canvas: HTMLCanvasElement, image: HTMLImageElement) {
   let renderer: THREE.WebGLRenderer
   try {
-    const context = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false })
+    const context = canvas.getContext('webgl2', { alpha: true })
     if (!context) return
-    renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, premultipliedAlpha: false })
+    renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true })
   } catch {
     return
   }
@@ -99,6 +108,7 @@ export function startRelief(canvas: HTMLCanvasElement, image: HTMLImageElement) 
     uniforms,
     vertexColors: true,
     transparent: true,
+    premultipliedAlpha: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     vertexShader: `
@@ -109,18 +119,18 @@ export function startRelief(canvas: HTMLCanvasElement, image: HTMLImageElement) 
         vec3 point = position;
         point.xy += position.z * tilt;
         float amber = step(color.b + 0.17, color.r) * step(0.72, color.r);
-        float phase = dot(position.xy, vec2(12.9898, 78.233));
-        float spark = amber * pow(max(0.0, sin(phase + clock * 2.1)), 10.0);
-        float breath = 0.22 + 0.08 * sin(clock * 1.35);
-        light = vec4(color, breath + spark * 0.7);
-        gl_PointSize = 2.4 + spark * 6.0;
+        float phase = dot(floor(position.xy / 5.0), vec2(12.9898, 78.233));
+        float spark = amber * pow(max(0.0, sin(phase + clock * 2.1)), 14.0);
+        float breath = 0.084 + 0.038 * sin(clock * 1.35);
+        light = vec4(color, breath + spark * 0.44);
+        gl_PointSize = 2.6 + spark * 6.0;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(point, 1.0);
       }`,
     fragmentShader: `
       varying vec4 light;
       void main() {
         float falloff = 1.0 - smoothstep(0.0, 0.5, length(gl_PointCoord - 0.5));
-        gl_FragColor = vec4(light.rgb, light.a * falloff);
+        gl_FragColor = vec4(light.rgb, 1.0) * light.a * falloff;
       }`,
   })
   let geometry: THREE.BufferGeometry | undefined
@@ -132,15 +142,34 @@ export function startRelief(canvas: HTMLCanvasElement, image: HTMLImageElement) 
     tiltX += (targetX - tiltX) * 0.07
     tiltY += (targetY - tiltY) * 0.07
     uniforms.clock.value = seconds
-    uniforms.tilt.value.set(Math.sin(angle + Math.sin(seconds / 2.8) * 0.055 + tiltX), tiltY)
+    uniforms.tilt.value.set(
+      Math.sin(angle + Math.sin(seconds / 2.8) * 0.075 + tiltX),
+      Math.sin(tiltY + Math.cos(seconds / 3.6) * 0.04),
+    )
     renderer.render(scene, camera)
     frame = requestAnimationFrame(draw)
   }
-  function load() {
-    geometry = sampleImage(image)
-    scene.add(new THREE.Points(geometry, material))
+  function pause() {
+    cancelAnimationFrame(frame)
+    delete canvas.dataset.ready
+  }
+  function resume() {
+    if (!geometry || renderer.getContext().isContextLost()) return
+    canvas.dataset.ready = 'true'
     frame = requestAnimationFrame(draw)
   }
+  function load() {
+    try {
+      geometry = sampleImage(image)
+    } catch {
+      return
+    }
+    if (!geometry) return
+    scene.add(new THREE.Points(geometry, material))
+    resume()
+  }
+  canvas.addEventListener('webglcontextlost', pause)
+  canvas.addEventListener('webglcontextrestored', resume)
   if (image.complete && image.naturalWidth) load()
   else image.addEventListener('load', load, { once: true })
   canvas.onpointerdown = (event) => {
@@ -158,7 +187,9 @@ export function startRelief(canvas: HTMLCanvasElement, image: HTMLImageElement) 
   canvas.onpointerleave = () => { targetX = targetY = 0 }
   canvas.onlostpointercapture = () => { start = undefined }
   return () => {
-    cancelAnimationFrame(frame)
+    pause()
+    canvas.removeEventListener('webglcontextlost', pause)
+    canvas.removeEventListener('webglcontextrestored', resume)
     image.removeEventListener('load', load)
     canvas.onpointerdown = canvas.onpointermove = canvas.onpointerleave = canvas.onlostpointercapture = null
     geometry?.dispose()

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "dom-speech-recognition"]
   },
-  "include": ["src"]
+  "include": ["src", "visual"]
 }
