@@ -65,7 +65,7 @@ export function Home({
         <Feedback feed={health} />
         <Feedback feed={feed} />
       </div>
-      <Core home active={data?.active_executor} listening={listening} />
+      <Core home health={health.stale || health.error ? undefined : data} listening={listening} />
       <div className="grid">
         {[
           ['هستهٔ پردازش', model(data?.seats?.brain)],
