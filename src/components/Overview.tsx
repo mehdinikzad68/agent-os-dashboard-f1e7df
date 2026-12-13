@@ -15,6 +15,7 @@ export function useHealth() {
     return {
       status: typeof data.status === 'string' ? data.status : undefined,
       active_executor: typeof data.active_executor === 'string' ? data.active_executor : undefined,
+      direction: data.direction === 'input' || data.direction === 'output' ? data.direction : undefined,
       seats: data.seats,
       connections: Array.isArray(data.connections)
         ? data.connections.filter(

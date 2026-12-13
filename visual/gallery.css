@@ -1,0 +1,53 @@
+#gallery {
+  padding: 20px 36px;
+  text-align: center;
+}
+#gallery h2, #gallery h3 {
+  margin: 8px 0 14px;
+  font-size: 17px;
+  direction: rtl;
+}
+.comparison, .frames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+.comparison img, .comparison .core, .frames .core {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+.matrix {
+  display: flex;
+  justify-content: space-around;
+  margin: 54px auto 20px;
+  padding: 20px 0 78px;
+  border-block: 1px solid var(--edge);
+  container-type: inline-size;
+}
+.matrix .links, .still .nodeName {
+  display: none;
+}
+.matrix .node {
+  position: relative;
+  left: auto !important;
+  top: auto !important;
+  transform: none;
+  width: 66px;
+}
+.matrix .node .nodeName {
+  visibility: visible;
+  top: 110%;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+.matrix .nodeName span {
+  display: block;
+}
+.frames {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.frames .ring {
+  animation: none !important;
+}

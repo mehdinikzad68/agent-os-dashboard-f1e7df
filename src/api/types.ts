@@ -22,10 +22,12 @@ export interface Mission {
   events?: Entry[]
   proposal?: string
 }
+export type FlowDirection = 'input' | 'output'
 export interface Connection {
   provider: string
   name: string
   status: string
+  direction?: FlowDirection
   keyed?: boolean
   rate_limit?: string | number
 }
@@ -33,8 +35,9 @@ export interface Health {
   status?: string
   seats?: Record<string, string | string[]>
   active_executor?: string
+  direction?: FlowDirection
   connections?: Connection[]
-  tools?: { name: string; version?: string; status: string; seats?: string[] }[]
+  tools?: { name: string; version?: string; status: string; seats?: string[]; direction?: FlowDirection }[]
 }
 export interface Answer {
   reply?: string
