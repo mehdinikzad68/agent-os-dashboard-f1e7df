@@ -1,41 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { list, request, unavailable } from '../api/client'
-import type { Health, Connection } from '../api/types'
+import { health, list, request, unavailable } from '../api/client'
+import type { Connection } from '../api/types'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import { group, useMissions } from '../hooks/useMissions'
 import { Core } from './Core'
 import { Feedback, status } from './Missions'
 
 export function useHealth() {
-  return useLiveRefresh(async () => {
-    const data = await request<Health>('health')
-    if (!data || typeof data !== 'object' || Array.isArray(data))
-      throw new Error('پاسخ سلامت سامانه معتبر نیست.')
-    return {
-      status: typeof data.status === 'string' ? data.status : undefined,
-      active_executor: typeof data.active_executor === 'string' ? data.active_executor : undefined,
-      direction: data.direction === 'input' || data.direction === 'output' ? data.direction : undefined,
-      seats: data.seats,
-      connections: Array.isArray(data.connections)
-        ? data.connections.filter(
-            (item) =>
-              typeof item?.name === 'string' &&
-              typeof item.provider === 'string' &&
-              typeof item.status === 'string' &&
-              ['undefined', 'string', 'number'].includes(typeof item.rate_limit),
-          )
-        : undefined,
-      tools: Array.isArray(data.tools)
-        ? data.tools.filter(
-            (item) =>
-              typeof item?.name === 'string' &&
-              typeof item.status === 'string' &&
-              (!item.version || typeof item.version === 'string'),
-          )
-        : undefined,
-    }
-  })
+  return useLiveRefresh(() => health())
 }
 type Props = { health: ReturnType<typeof useHealth> }
 const seats: Record<string, string> = {

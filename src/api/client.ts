@@ -1,4 +1,4 @@
-import type { Id, Mission } from './types'
+import type { Health, Id, Mission } from './types'
 export const base = (import.meta.env.VITE_AGENT_OS_API_URL || 'http://127.0.0.1:8470').replace(
   /\/+$/,
   '',
@@ -16,9 +16,10 @@ export async function request<Result>(
   body?: unknown,
   credential = token(),
   probe = false,
+  timeoutMs = body ? 60000 : 15000,
 ): Promise<Result> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), probe ? 5000 : body ? 60000 : 15000)
+  const timer = setTimeout(() => controller.abort(), probe ? 5000 : timeoutMs)
   try {
     const response = await fetch(base + '/api/' + path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -38,13 +39,18 @@ export async function request<Result>(
         save()
         window.dispatchEvent(new Event('expired'))
       }
-      throw new Error('توکن نامعتبر است یا اعتبار آن پایان یافته است.')
+      throw Object.assign(new Error('توکن نامعتبر است یا اعتبار آن پایان یافته است.'), {
+        status: response.status,
+      })
     }
     if (!response.ok)
-      throw new Error(
-        response.status === 403
-          ? 'این عملیات به دسترسی مالک نیاز دارد.'
-          : `سرویس ${unavailable} (خطای ${response.status.toLocaleString('fa')})`,
+      throw Object.assign(
+        new Error(
+          response.status === 403
+            ? 'این عملیات به دسترسی مالک نیاز دارد.'
+            : `سرویس ${unavailable} (خطای ${response.status.toLocaleString('fa')})`,
+        ),
+        { status: response.status },
       )
     const text = await response.text()
     if (!text && body !== undefined) return undefined as Result
@@ -58,6 +64,108 @@ export async function request<Result>(
     clearTimeout(timer)
   }
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isDirection(value: unknown): value is 'input' | 'output' {
+  return value === 'input' || value === 'output'
+}
+
+function healthFields(source: unknown, result: Health) {
+  if (!isRecord(source)) return
+  if (result.status === undefined && typeof source.status === 'string') result.status = source.status
+  if (result.active_executor === undefined && typeof source.active_executor === 'string')
+    result.active_executor = source.active_executor
+  if (result.direction === undefined && isDirection(source.direction)) result.direction = source.direction
+
+  if (result.seats === undefined && isRecord(source.seats)) {
+    const seats = Object.fromEntries(
+      Object.entries(source.seats).filter(
+        ([, value]) =>
+          typeof value === 'string' ||
+          (Array.isArray(value) && value.every((item) => typeof item === 'string')),
+      ),
+    ) as NonNullable<Health['seats']>
+    if (Object.keys(seats).length) result.seats = seats
+  }
+
+  if (result.connections === undefined && Array.isArray(source.connections)) {
+    const connections = source.connections.flatMap((item) => {
+      if (
+        !isRecord(item) ||
+        typeof item.name !== 'string' ||
+        typeof item.provider !== 'string' ||
+        typeof item.status !== 'string' ||
+        !['undefined', 'string', 'number'].includes(typeof item.rate_limit)
+      )
+        return []
+      return [
+        {
+          name: item.name,
+          provider: item.provider,
+          status: item.status,
+          ...(isDirection(item.direction) ? { direction: item.direction } : {}),
+          ...(typeof item.keyed === 'boolean' ? { keyed: item.keyed } : {}),
+          ...(typeof item.rate_limit === 'string' || typeof item.rate_limit === 'number'
+            ? { rate_limit: item.rate_limit }
+            : {}),
+        },
+      ]
+    })
+    // /api/connections currently returns mission/job/executor graph edges,
+    // not provider status records; don't turn those edges into fake models.
+    if (connections.length) result.connections = connections
+  }
+
+  if (result.tools === undefined && Array.isArray(source.tools)) {
+    result.tools = source.tools.flatMap((item) => {
+      if (!isRecord(item) || typeof item.name !== 'string' || typeof item.status !== 'string')
+        return []
+      return [
+        {
+          name: item.name,
+          status: item.status,
+          ...(typeof item.version === 'string' ? { version: item.version } : {}),
+          ...(Array.isArray(item.seats) && item.seats.every((seat) => typeof seat === 'string')
+            ? { seats: item.seats }
+            : {}),
+          ...(isDirection(item.direction) ? { direction: item.direction } : {}),
+        },
+      ]
+    })
+  }
+}
+
+function httpStatus(error: unknown) {
+  return error instanceof Error ? (error as Error & { status?: number }).status : undefined
+}
+
+export async function health(): Promise<Health> {
+  const paths = [
+    { path: 'connections', timeout: 15000 },
+    { path: 'tools', timeout: 30000 },
+    { path: 'tools/registry', timeout: 15000 },
+    { path: 'brain/overview', timeout: 30000 },
+  ]
+  const responses = await Promise.allSettled(
+    paths.map(({ path, timeout }) => request<unknown>(path, undefined, undefined, false, timeout)),
+  )
+  const failures = responses.flatMap((response) =>
+    response.status === 'rejected' ? [response.reason] : [],
+  )
+  const unauthorized = failures.find((error) => httpStatus(error) === 401)
+  if (unauthorized) throw unauthorized
+  if (failures.length === responses.length) throw failures[0]
+
+  const result: Health = {}
+  for (const response of responses) {
+    if (response.status === 'fulfilled') healthFields(response.value, result)
+  }
+  return result
+}
+
 export function list<Item>(result: Item[] | Record<string, Item[]>, field: string): Item[] {
   const rows = Array.isArray(result) ? result : result?.[field]
   if (!Array.isArray(rows)) throw new Error('ساختار پاسخ سرویس شناخته‌شده نیست.')
