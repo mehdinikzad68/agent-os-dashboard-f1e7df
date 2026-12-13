@@ -15,7 +15,7 @@ import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import { Core } from './Core'
 
 export function Login({ enter, expired }: { enter: () => void; expired: boolean }) {
-  const health = useLiveRefresh(() => request<boolean>('health', undefined, null, true))
+  const health = useLiveRefresh(() => request<boolean>('status', undefined, null, true))
   const [visible, show] = useState(false),
     [busy, wait] = useState(false),
     [error, report] = useState(expired ? 'اعتبار نشست پایان یافته است. دوباره وارد شوید.' : '')
