@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { health, list, request, unavailable } from '../api/client'
+import { health, knowledge, unavailable } from '../api/client'
 import type { Connection } from '../api/types'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import { group, useMissions } from '../hooks/useMissions'
@@ -194,12 +194,7 @@ export function Tools({ health }: Props) {
   )
 }
 export function Knowledge() {
-  const feed = useLiveRefresh(async () =>
-    list<string | { name?: string; title?: string; description?: string }>(
-      await request('knowledge'),
-      'sources',
-    ),
-  )
+  const feed = useLiveRefresh(async () => knowledge())
   return (
     <>
       <h1>منابع دانش</h1>

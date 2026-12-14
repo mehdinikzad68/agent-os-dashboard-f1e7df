@@ -171,8 +171,55 @@ export function list<Item>(result: Item[] | Record<string, Item[]>, field: strin
   if (!Array.isArray(rows)) throw new Error('ساختار پاسخ سرویس شناخته‌شده نیست.')
   return rows
 }
+function normalizeMission(row: Mission): Mission {
+  // The real backend names the field `state` (draft/active/closed);
+  // the UI reads `status`. Carry the backend value over, never invent one.
+  if (typeof row.status === 'string') return row
+  if (typeof row.state === 'string') return { ...row, status: row.state }
+  return row
+}
+
+export interface KnowledgeSource {
+  name?: string
+  title?: string
+  description?: string
+}
+
+export async function knowledge(): Promise<KnowledgeSource[]> {
+  const payload = await request<unknown>('knowledge', undefined, undefined, false, 30000)
+  // Real backend shape: {documents: [{id, title, revision, updated_at}],
+  // vault: {available, name, files: [{path, folder, size, modified}], truncated}}.
+  // Compose the page's sources from both; an unavailable vault simply
+  // contributes nothing — never fake entries.
+  if (!isRecord(payload)) throw new Error('ساختار پاسخ سرویس شناخته‌شده نیست.')
+  const sources: KnowledgeSource[] = []
+  if (Array.isArray(payload.documents)) {
+    for (const doc of payload.documents) {
+      if (!isRecord(doc) || typeof doc.title !== 'string') continue
+      sources.push({
+        title: doc.title,
+        ...(typeof doc.revision === 'string' || typeof doc.revision === 'number'
+          ? { description: `بازبینی ${doc.revision}` }
+          : {}),
+      })
+    }
+  }
+  if (isRecord(payload.vault) && Array.isArray(payload.vault.files)) {
+    for (const file of payload.vault.files) {
+      if (!isRecord(file) || typeof file.path !== 'string') continue
+      sources.push({
+        name: file.path,
+        ...(typeof file.folder === 'string' && file.folder ? { description: file.folder } : {}),
+      })
+    }
+  }
+  return sources
+}
+
 export async function missions(credential = token()) {
-  const rows = list<Mission>(await request('missions', undefined, credential), 'missions')
+  const rows = list<Mission>(await request('missions', undefined, credential), 'missions').map(
+    normalizeMission,
+  )
   if (
     rows.some(
       (row) =>
