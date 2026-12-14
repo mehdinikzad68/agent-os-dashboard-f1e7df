@@ -11,6 +11,7 @@ export interface Mission {
   title?: string
   title_fa?: string
   status: string
+  state?: string
   plan_id?: Id | null
   last_activity_at?: string
   activity_at?: string

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { archive, base, health, missions, request, save, token } from './client'
+import { archive, base, health, knowledge, missions, request, save, token } from './client'
 
 function storage() {
   const values = new Map<string, string>()
@@ -124,4 +124,72 @@ it('reports malformed and unreachable responses instead of an empty list', async
   fetcher.mockResolvedValueOnce(Response.json({})).mockRejectedValueOnce(new TypeError())
   await expect(missions()).rejects.toThrow('ساختار')
   await expect(missions()).rejects.toThrow('ارتباط')
+})
+
+it('accepts the backend mission state field and normalizes it to status', async () => {
+  fetcher.mockResolvedValueOnce(
+    Response.json({
+      missions: [
+        { id: 'm-1', title: 'First', state: 'active' },
+        { id: 'm-2', title: 'Second', state: 'draft' },
+        { id: 'm-3', title: 'Third', state: 'closed' },
+        { id: 'm-4', title: 'Fourth', status: 'active' },
+      ],
+      count: 4,
+      total: 4,
+    }),
+  )
+  await expect(missions()).resolves.toEqual([
+    { id: 'm-1', title: 'First', state: 'active', status: 'active' },
+    { id: 'm-2', title: 'Second', state: 'draft', status: 'draft' },
+    { id: 'm-3', title: 'Third', state: 'closed', status: 'closed' },
+    { id: 'm-4', title: 'Fourth', status: 'active' },
+  ])
+})
+
+it('rejects mission rows with neither a status nor a state', async () => {
+  fetcher.mockResolvedValueOnce(Response.json({ missions: [{ id: 'm-1', title: 'No state' }] }))
+  await expect(missions()).rejects.toThrow('اطلاعات مأموریت ناقص است.')
+})
+
+it('composes knowledge sources from documents and vault files', async () => {
+  fetcher.mockResolvedValueOnce(
+    Response.json({
+      documents: [
+        { id: 'd-1', title: 'Hermes Guide', revision: 3, updated_at: '2026-12-01T00:00:00Z' },
+      ],
+      vault: {
+        available: true,
+        name: 'Hermes-Vault-Core',
+        files: [
+          {
+            path: 'Artemis/README.md',
+            folder: 'Artemis',
+            size: 120,
+            modified: '2026-12-01T00:00:00Z',
+          },
+        ],
+        truncated: false,
+      },
+    }),
+  )
+  await expect(knowledge()).resolves.toEqual([
+    { title: 'Hermes Guide', description: 'بازبینی 3' },
+    { name: 'Artemis/README.md', description: 'Artemis' },
+  ])
+})
+
+it('shows documents alone when the vault is unavailable', async () => {
+  fetcher.mockResolvedValueOnce(
+    Response.json({
+      documents: [{ id: 'd-1', title: 'Hermes Guide', revision: 'v3' }],
+      vault: { available: false, name: null, files: [], truncated: false },
+    }),
+  )
+  await expect(knowledge()).resolves.toEqual([{ title: 'Hermes Guide', description: 'بازبینی v3' }])
+})
+
+it('rejects a knowledge payload that is not a record', async () => {
+  fetcher.mockResolvedValueOnce(Response.json(['not', 'a', 'record']))
+  await expect(knowledge()).rejects.toThrow('ساختار پاسخ سرویس شناخته‌شده نیست.')
 })
